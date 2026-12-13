@@ -11,6 +11,7 @@
 #include <vector>
 
 #include "heapforge/heap.hpp"
+#include "heapforge/visualize.hpp"
 
 namespace heapforge {
 namespace {
@@ -269,6 +270,24 @@ INSTANTIATE_TEST_SUITE_P(Strategies, HeapDebug,
                              std::erase(name, '-');
                              return name;
                          });
+
+TEST(Visualization, SnapshotAndMapReflectUsedAndFreeBlocks) {
+    Heap heap(config(Strategy::Segregated));
+    void* a = heap.allocate(200000);
+    void* b = heap.allocate(200000);
+    heap.deallocate(a);
+    const auto regions = snapshot(heap);
+    ASSERT_EQ(regions.size(), 1u);
+    ASSERT_EQ(regions[0].blocks.size(), 3u);
+    EXPECT_FALSE(regions[0].blocks[0].used);
+    EXPECT_TRUE(regions[0].blocks[1].used);
+    EXPECT_EQ(regions[0].blocks[1].requested, 200000u);
+    const std::string map = render_map(regions, 10);
+    EXPECT_NE(map.find('#'), std::string::npos);
+    EXPECT_NE(map.find('.'), std::string::npos);
+    EXPECT_EQ(to_json(regions).front(), '[');
+    heap.deallocate(b);
+}
 
 }  // namespace
 }  // namespace heapforge

@@ -1,0 +1,8 @@
+build/
+build-*/
+*.o
+*.s
+*.out
+compile_commands.json
+.cache/
+.vscode/

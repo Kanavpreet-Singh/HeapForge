@@ -32,6 +32,12 @@ struct Heap::ThreadCache {
     std::atomic<std::uint64_t> frees{0};  // frees absorbed without a lock
     std::atomic<std::size_t> bytes{0};
 
+    // Single writer, so a plain load and store is enough and far cheaper than a
+    // locked read-modify-write.
+    static void bump(std::atomic<std::uint64_t>& counter) {
+        counter.store(counter.load(std::memory_order_relaxed) + 1, std::memory_order_relaxed);
+    }
+
     static std::size_t bin_of(std::size_t capacity) { return capacity / kAlignment - 1; }
 
     void put(Bin& bin, void* pointer, std::size_t capacity) {
@@ -204,7 +210,7 @@ void* Heap::allocate(std::size_t size) noexcept {
             ThreadCache& cache = *thread_cache();
             ThreadCache::Bin& bin = cache.bins[ThreadCache::bin_of(capacity)];
             if (bin.count != 0) {
-                cache.hits.fetch_add(1, std::memory_order_relaxed);
+                ThreadCache::bump(cache.hits);
                 return cache.take(bin, capacity);
             }
             // Refill in a batch, so the next several requests need no lock.
@@ -265,7 +271,7 @@ void Heap::deallocate(void* pointer) noexcept {
                 }
             }
             cache.put(bin, pointer, size);
-            cache.frees.fetch_add(1, std::memory_order_relaxed);
+            ThreadCache::bump(cache.frees);
             return;
         }
     }

@@ -9,13 +9,14 @@ import datetime
 import json
 import os
 import platform
+import re
 import statistics
 import subprocess
 from pathlib import Path
 
 WORKLOADS = ["small", "large", "random", "churn", "long-lived", "mixed"]
 STRATEGIES = ["first-fit", "best-fit", "worst-fit", "segregated", "buddy", "slab"]
-SCALING = ["segregated", "segregated+cache", "slab+cache"]
+SCALING = ["segregated", "segregated+shared", "segregated+cache", "slab+cache"]
 THREADS = [1, 2, 4, 8]
 PRELOADS = {"jemalloc": "libjemalloc.so.2", "mimalloc": "libmimalloc.so"}
 LIBRARY_DIRS = ["/usr/lib/x86_64-linux-gnu", "/usr/local/lib", "/usr/lib"]
@@ -64,7 +65,7 @@ def measure(harness, targets, workload, threads, repeats, latency):
             result = run(harness, allocator, env, workload, threads)
             if latency:
                 timed = run(harness, allocator, env, workload, threads, latency=True)
-                result.update({k: v for k, v in timed.items() if "_p" in k})
+                result.update({k: v for k, v in timed.items() if re.search(r"_p\d\d$|^timer_ns$", k)})
             samples[label].append(result)
     return {label: medians(s) for label, s in samples.items()}
 
@@ -100,11 +101,16 @@ def report(data):
            f"- Kernel: {env['kernel']}", f"- Compiler: {env['compiler']}",
            f"- Load average when the run started and ended: {env['load_before']} and {env['load_after']}",
            f"- Median of {data['repeats']} runs after one warm-up", ""]
+    timer = statistics.median(r["timer_ns"] for w in data["workloads"].values() for r in w.values())
+    out += [f"Latencies include about {timer:.0f} ns of clock reading.", ""]
     for workload, results in data["workloads"].items():
         rows = []
         for label, r in results.items():
-            fragmentation = (f"{100 * r['internal_fragmentation']:.0f}% / {100 * r['external_fragmentation']:.0f}%"
-                             if "internal_fragmentation" in r else "n/a")
+            fragmentation = "n/a"
+            if "internal_fragmentation" in r:
+                # With thread caches, requests are rounded before the heap sees them.
+                internal = "-" if label.endswith("+cache") else f"{100 * r['internal_fragmentation']:.0f}%"
+                fragmentation = f"{internal} / {100 * r['external_fragmentation']:.0f}%"
             rows.append([label,
                          f"{r['ops_per_second'] / 1e6:.2f} ({r['ops_min'] / 1e6:.2f} to {r['ops_max'] / 1e6:.2f})",
                          f"{r['alloc_p50']:.0f} / {r['alloc_p95']:.0f} / {r['alloc_p99']:.0f}",

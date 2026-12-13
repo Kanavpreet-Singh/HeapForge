@@ -2,6 +2,9 @@ add_library(heapforge STATIC
     core/os_memory.cpp
     core/page_map.cpp
     core/region.cpp
+    arenas/heap.cpp
+    diagnostics/debug.cpp
+    statistics/statistics.cpp
     allocators/block_heap.cpp
     allocators/buddy.cpp
     allocators/free_index.cpp

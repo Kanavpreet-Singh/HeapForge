@@ -136,16 +136,20 @@ def report(data):
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--harness", default="/build/bin/harness")
+    parser.add_argument("--scaling-only", action="store_true", help="redo thread scaling in existing results")
     parser.add_argument("--repeats", type=int, default=7)
     parser.add_argument("--out", default=str(Path(__file__).parent / "results"))
     args = parser.parse_args()
 
     targets = allocators(STRATEGIES + ["segregated+cache", "slab+cache"])
     data = {"environment": environment(), "repeats": args.repeats, "workloads": {}, "scaling": {}}
-    for workload in WORKLOADS:
+    if args.scaling_only:
+        data = json.loads((Path(args.out) / "results.json").read_text())
+        data["scaling"] = {}
+    for workload in [] if args.scaling_only else WORKLOADS:
         print("workload", workload, flush=True)
         data["workloads"][workload] = measure(args.harness, targets, workload, 1, args.repeats, latency=True)
-    scaling_targets = [t for t in targets if not t[0].startswith("hf ") or t[0][3:] in SCALING]
+    scaling_targets = [t for t in targets if not t[0].startswith("hf ")] + [(f"hf {s}", s, {}) for s in SCALING]
     for threads in THREADS:
         print("threads", threads, flush=True)
         data["scaling"][str(threads)] = measure(args.harness, scaling_targets, "small", threads, args.repeats,

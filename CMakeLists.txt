@@ -27,6 +27,7 @@ if(HEAPFORGE_SANITIZE)
 endif()
 
 add_subdirectory(src)
+add_subdirectory(visualization)
 
 if(HEAPFORGE_BUILD_TESTS)
     enable_testing()

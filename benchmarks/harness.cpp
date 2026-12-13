@@ -2,13 +2,13 @@
 //
 //   harness <allocator> <workload> [threads] [--latency]
 //
-// allocator: system, or a HeapForge strategy, optionally with "+cache".
+// allocator: system, or a HeapForge strategy, optionally followed by "+cache"
+// (thread caches) or "+shared" (one arena instead of one per thread).
 // "system" means whatever malloc the process has, so jemalloc and mimalloc are
 // measured by preloading them (see run.py).
 //
 // Throughput and latency come from separate runs: timing every operation would
 // distort the throughput figure.
-#include <sys/resource.h>
 #include <unistd.h>
 
 #include <algorithm>
@@ -134,6 +134,11 @@ Target make_target(const std::string& name, unsigned threads) {
     if (name == "system") return target;
     heapforge::HeapConfig config;
     std::string strategy = name;
+    bool shared = false;
+    if (const auto plus = strategy.find("+shared"); plus != std::string::npos) {
+        strategy.erase(plus);
+        shared = true;
+    }
     if (const auto plus = strategy.find("+cache"); plus != std::string::npos) {
         strategy.erase(plus);
         config.thread_cache = true;
@@ -144,9 +149,34 @@ Target make_target(const std::string& name, unsigned threads) {
         std::exit(2);
     }
     config.strategy = *parsed;
-    config.arenas = threads;
+    config.arenas = shared ? 1 : threads;
     target.heap = std::make_unique<heapforge::Heap>(config);
     return target;
+}
+
+// Highest resident set size of this program. getrusage() is not usable here: its
+// figure survives exec and so includes the parent process.
+std::size_t peak_resident() {
+    std::FILE* file = std::fopen("/proc/self/status", "r");
+    if (file == nullptr) return 0;
+    char line[256];
+    unsigned long kib = 0;
+    while (std::fgets(line, sizeof(line), file) != nullptr) {
+        if (std::sscanf(line, "VmHWM: %lu kB", &kib) == 1) break;
+    }
+    std::fclose(file);
+    return kib * std::size_t{1024};
+}
+
+// Cost of reading the clock twice, which every latency sample includes.
+double timer_overhead() {
+    std::vector<std::uint32_t> samples;
+    for (int i = 0; i < 10000; ++i) {
+        const auto start = Clock::now();
+        samples.push_back(static_cast<std::uint32_t>(
+            std::chrono::duration_cast<std::chrono::nanoseconds>(Clock::now() - start).count()));
+    }
+    return percentile(samples, 0.50);
 }
 
 }  // namespace
@@ -186,8 +216,7 @@ int main(int argc, char** argv) {
         for (const auto& [pointer, size] : thread_slots) live_bytes += pointer != nullptr ? size : 0;
     }
     const std::size_t end_rss = resident();
-    rusage usage{};
-    getrusage(RUSAGE_SELF, &usage);
+    const std::size_t peak = peak_resident();
 
     std::size_t operations = 0;
     std::vector<std::uint32_t> allocate_ns;
@@ -200,9 +229,10 @@ int main(int argc, char** argv) {
 
     std::printf("{\"allocator\": \"%s\", \"workload\": \"%s\", \"threads\": %u", argv[1], argv[2], threads);
     std::printf(", \"ops_per_second\": %.0f", static_cast<double>(operations) / seconds);
-    std::printf(", \"live_bytes\": %zu, \"rss_growth\": %zu, \"peak_rss\": %ld", live_bytes,
-                end_rss > baseline ? end_rss - baseline : 0, usage.ru_maxrss * 1024);
+    std::printf(", \"live_bytes\": %zu, \"rss_growth\": %zu, \"peak_rss\": %zu", live_bytes,
+                end_rss > baseline ? end_rss - baseline : 0, peak);
     if (latency) {
+        std::printf(", \"timer_ns\": %.0f", timer_overhead());
         for (auto [label, samples] : {std::pair{"alloc", &allocate_ns}, std::pair{"free", &release_ns}}) {
             std::printf(", \"%s_p50\": %.0f, \"%s_p95\": %.0f, \"%s_p99\": %.0f", label, percentile(*samples, 0.50),
                         label, percentile(*samples, 0.95), label, percentile(*samples, 0.99));

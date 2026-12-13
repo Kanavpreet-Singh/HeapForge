@@ -152,9 +152,9 @@ Thread scaling on the `small` workload (million operations per second, by thread
 
 What these show:
 
-- **HeapForge is slower than glibc, jemalloc and mimalloc on small objects**, typically by two to three times.
-- It is closer, and in a few cases ahead of glibc, on the `large` and `random` workloads. These are single runs of synthetic loads, not a general claim.
-- Thread caches help on `churn`, where lifetimes are short, and hurt on `random` with the segregated strategy.
+- **HeapForge is slower than glibc, jemalloc and mimalloc on small objects**, by roughly 1.5 to 3 times on `small` and `churn`.
+- It is closer, and in a few cases ahead of glibc, on the `large` and `random` workloads. These come from one session of synthetic loads, so they are not a general claim.
+- Thread caches help the segregated strategy on `churn`, where lifetimes are short. They did not help it on `random`.
 - One shared arena collapses under contention; one arena per thread scales.
 - Best and worst fit are very slow once many blocks are free, because the search is linear. See the [full results](benchmarks/results/RESULTS.md), including latency percentiles and memory use.
 

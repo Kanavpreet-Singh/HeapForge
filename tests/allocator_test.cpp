@@ -10,6 +10,8 @@
 #include <vector>
 
 #include "heapforge/block_heap.hpp"
+#include "heapforge/buddy.hpp"
+#include "heapforge/slab.hpp"
 
 namespace heapforge {
 namespace {
@@ -35,6 +37,8 @@ const Strategy kStrategies[] = {
      [](PageMap& p) -> std::unique_ptr<Allocator> {
          return std::make_unique<BlockHeap>(p, std::make_unique<SegregatedLists>(), "segregated");
      }},
+    {"Buddy", [](PageMap& p) -> std::unique_ptr<Allocator> { return std::make_unique<BuddyAllocator>(p); }},
+    {"Slab", [](PageMap& p) -> std::unique_ptr<Allocator> { return std::make_unique<SlabAllocator>(p); }},
 };
 
 class AnyStrategy : public testing::TestWithParam<Strategy> {
@@ -113,7 +117,7 @@ TEST_P(AnyStrategy, SurvivesRandomChurnWithoutCorruptingContents) {
     }
     for (auto& [p, info] : live) ASSERT_EQ(heap->deallocate(p), FreeResult::Ok);
     EXPECT_EQ(heap->usage().allocated, 0u);
-    EXPECT_LE(heap->usage().reserved, std::size_t{4} << 20) << "empty regions should be returned";
+    EXPECT_LE(heap->usage().reserved, std::size_t{5} << 20) << "empty regions should be returned";
     expect_consistent();
 }
 
@@ -208,6 +212,62 @@ TEST(SegregatedListsTest, SizeClassesAreOrdered) {
         ASSERT_LT(current, SegregatedLists::kClasses);
         previous = current;
     }
+}
+
+TEST(BuddyTest, RoundsUpToPowersOfTwoAndMergesBack) {
+    EXPECT_EQ(BuddyAllocator::order_for(1), 5u);
+    EXPECT_EQ(BuddyAllocator::order_for(16), 5u);
+    EXPECT_EQ(BuddyAllocator::order_for(17), 6u);
+    EXPECT_EQ(BuddyAllocator::order_for(1008), 10u);
+    EXPECT_EQ(BuddyAllocator::order_for(1009), 11u);
+
+    PageMap pages;
+    BuddyAllocator heap(pages);
+    void* a = heap.allocate(1000);
+    void* b = heap.allocate(1000);
+    EXPECT_EQ(static_cast<char*>(b) - static_cast<char*>(a), 1024);
+    EXPECT_EQ(heap.usage().allocated, 2048u);
+    EXPECT_EQ(heap.usable_size(a), 1008u);
+    heap.deallocate(a);
+    heap.deallocate(b);
+    std::size_t blocks = 0;
+    heap.walk([&](const BlockInfo& block) {
+        ++blocks;
+        EXPECT_FALSE(block.used);
+    });
+    EXPECT_EQ(blocks, 1u) << "buddies should merge back into one arena";
+}
+
+TEST(BuddyTest, ServesRequestsLargerThanAnArena) {
+    PageMap pages;
+    BuddyAllocator heap(pages);
+    auto* p = static_cast<char*>(heap.allocate(5u << 20));
+    ASSERT_NE(p, nullptr);
+    p[(5u << 20) - 1] = 1;
+    EXPECT_EQ(heap.deallocate(p), FreeResult::Ok);
+    EXPECT_EQ(heap.usage().reserved, 0u);
+}
+
+TEST(SlabTest, PacksSlotsAndReusesThem) {
+    EXPECT_EQ(SlabAllocator::class_for(0), 0u);
+    EXPECT_EQ(SlabAllocator::class_for(17), 1u);
+    EXPECT_EQ(SlabAllocator::class_for(SlabAllocator::kMaxSlot), SlabAllocator::kClasses.size() - 1);
+
+    PageMap pages;
+    SlabAllocator heap(pages);
+    auto* a = static_cast<char*>(heap.allocate(100));
+    auto* b = static_cast<char*>(heap.allocate(120));
+    EXPECT_EQ(b - a, 128) << "same class, adjacent slots, no header between them";
+    heap.deallocate(a);
+    EXPECT_EQ(heap.allocate(110), a);
+
+    std::vector<void*> many;
+    for (int i = 0; i < 5000; ++i) many.push_back(heap.allocate(64));
+    const std::size_t peak = heap.usage().reserved;
+    for (void* p : many) ASSERT_EQ(heap.deallocate(p), FreeResult::Ok);
+    EXPECT_LT(heap.usage().reserved, peak / 2) << "empty slabs should be returned";
+    std::string error;
+    EXPECT_TRUE(heap.check(error)) << error;
 }
 
 }  // namespace

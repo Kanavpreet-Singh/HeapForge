@@ -12,8 +12,9 @@ Region* RegionList::create(std::size_t bytes) noexcept {
     bytes = align_up(bytes, kGranule);
     void* memory = map_pages(bytes);
     if (memory == nullptr) return nullptr;
-    auto* region = ::new (memory) Region{&owner_, head_, nullptr, bytes, arena_};
-    if (!pages_.set(memory, bytes, region)) {
+    auto* region = ::new (memory) Region{&owner_, head_, nullptr, bytes};
+    void* entry = reinterpret_cast<void*>(reinterpret_cast<std::uintptr_t>(region) | arena_);
+    if (!pages_.set(memory, bytes, entry)) {
         unmap_pages(memory, bytes);
         return nullptr;
     }
@@ -34,7 +35,7 @@ void RegionList::destroy(Region* region) noexcept {
 }
 
 Region* RegionList::find(const void* address) const noexcept {
-    auto* region = static_cast<Region*>(pages_.find(address));
+    auto* region = region_of(pages_.find(address));
     return region != nullptr && region->owner == &owner_ ? region : nullptr;
 }
 

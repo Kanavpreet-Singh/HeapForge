@@ -26,6 +26,9 @@ public:
     void walk(const BlockVisitor& visit) const override;
     bool check(std::string& error) const override;
     const char* name() const noexcept override { return "buddy"; }
+    std::size_t good_size(std::size_t size) const noexcept override {
+        return (std::size_t{1} << order_for(size)) - kAlignment;
+    }
 
     // Smallest order whose block holds `size` payload bytes plus the header.
     static unsigned order_for(std::size_t size) noexcept;

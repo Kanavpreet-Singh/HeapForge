@@ -14,7 +14,7 @@ inline constexpr std::size_t kAlignment = 16;
 // Requests above this fail immediately; it also keeps size arithmetic from overflowing.
 inline constexpr std::size_t kMaxRequest = std::size_t{1} << 40;
 
-enum class FreeResult { Ok, InvalidPointer, DoubleFree };
+enum class FreeResult { Ok, InvalidPointer, DoubleFree, Corrupted };
 
 struct BlockInfo {
     const void* region;
@@ -54,6 +54,8 @@ public:
     // Verifies internal invariants; on failure describes the first violation.
     virtual bool check(std::string& error) const = 0;
     virtual const char* name() const noexcept = 0;
+    // The capacity a request of `size` bytes would normally be given.
+    virtual std::size_t good_size(std::size_t size) const noexcept = 0;
 
     virtual Usage usage() const noexcept {
         Usage usage = usage_;

@@ -24,6 +24,9 @@ public:
     void walk(const BlockVisitor& visit) const override;
     bool check(std::string& error) const override;
     const char* name() const noexcept override { return name_; }
+    std::size_t good_size(std::size_t size) const noexcept override {
+        return align_up(size == 0 ? 1 : size, kAlignment);
+    }
 
 private:
     static Block* first_block(Region* region) noexcept;

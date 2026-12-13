@@ -26,6 +26,9 @@ public:
     void walk(const BlockVisitor& visit) const override;
     bool check(std::string& error) const override;
     const char* name() const noexcept override { return "slab"; }
+    std::size_t good_size(std::size_t size) const noexcept override {
+        return size > kMaxSlot ? large_.good_size(size) : kClasses[class_for(size)];
+    }
     Usage usage() const noexcept override;
     void set_arena(unsigned arena) noexcept override;
 

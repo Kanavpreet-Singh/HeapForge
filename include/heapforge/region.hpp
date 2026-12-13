@@ -1,6 +1,7 @@
 #pragma once
 
 #include <cstddef>
+#include <cstdint>
 
 #include "heapforge/os_memory.hpp"
 #include "heapforge/page_map.hpp"
@@ -16,8 +17,16 @@ struct alignas(16) Region {
     Region* next;
     Region* prev;
     std::size_t bytes;
-    unsigned arena;
 };
+
+// Page map entries are the region address with the arena index in the low bits,
+// which are free because regions are granule aligned.
+inline Region* region_of(void* entry) {
+    return reinterpret_cast<Region*>(reinterpret_cast<std::uintptr_t>(entry) & ~(kGranule - 1));
+}
+inline unsigned arena_of(void* entry) {
+    return static_cast<unsigned>(reinterpret_cast<std::uintptr_t>(entry) & (kGranule - 1));
+}
 
 // The mappings belonging to one allocator. Unmaps whatever is left on destruction.
 class RegionList {

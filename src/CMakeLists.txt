@@ -2,6 +2,7 @@ add_library(heapforge STATIC
     core/os_memory.cpp
     core/page_map.cpp
     core/region.cpp
+    core/api.cpp
     arenas/heap.cpp
     diagnostics/debug.cpp
     statistics/statistics.cpp

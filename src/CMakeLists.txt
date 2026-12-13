@@ -6,6 +6,7 @@ add_library(heapforge STATIC
     arenas/heap.cpp
     diagnostics/debug.cpp
     statistics/statistics.cpp
+    statistics/visualize.cpp
     allocators/block_heap.cpp
     allocators/buddy.cpp
     allocators/free_index.cpp

@@ -1,0 +1,6 @@
+add_library(heapforge STATIC
+    core/os_memory.cpp
+    core/page_map.cpp
+)
+target_include_directories(heapforge PUBLIC ${PROJECT_SOURCE_DIR}/include)
+target_link_libraries(heapforge PUBLIC Threads::Threads PRIVATE heapforge_options)

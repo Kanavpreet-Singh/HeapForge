@@ -1,0 +1,10 @@
+add_executable(harness harness.cpp)
+target_link_libraries(harness PRIVATE heapforge heapforge_options)
+set_target_properties(harness PROPERTIES RUNTIME_OUTPUT_DIRECTORY ${PROJECT_BINARY_DIR}/bin)
+
+find_package(benchmark QUIET)
+if(benchmark_FOUND)
+    add_executable(micro micro.cpp)
+    target_link_libraries(micro PRIVATE heapforge heapforge_options benchmark::benchmark_main)
+    set_target_properties(micro PROPERTIES RUNTIME_OUTPUT_DIRECTORY ${PROJECT_BINARY_DIR}/bin)
+endif()
